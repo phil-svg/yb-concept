@@ -76,7 +76,7 @@ result for an LT holder improves from −7.7 % to −1.7 %, and the DAO earns ab
 
 - **A simulation.** Only arbitrageurs trade: one against the pool, one who re-levers the LevAMM. There are no
   ordinary swappers.
-- **Model paths.** The paths come from a price model. At 15 minutes to 1 hour they swing back more than BTC did
+- **Model paths.** The paths come from a price model (`code/paths.py`). At 15 minutes to 1 hour they swing back more than BTC did
   between 25 May and 2 Dec 2026, and a parked price_scale earns from swing-backs. The first chart uses 35 paths (one
   of the model's first 36 was left out); the second uses 200 paths from the same model and the same start, that one
   included.
@@ -94,20 +94,28 @@ result for an LT holder improves from −7.7 % to −1.7 %, and the DAO earns ab
 
 ```
 code/chart.py      draws the first chart
+code/paths.py      the price model: writes the BTC paths
 code/simulate.py   runs both setups along the 35 paths -> data/sim_*.npz
 code/style.py      colours, axes, legend
-data/              what the first chart reads
+data/              what the first chart and the price model read
 ```
 
-The chart script runs from the data in this repo (Python with numpy and matplotlib):
+The chart script and the price model run from the data in this repo (Python with numpy and matplotlib):
 
 ```
 cd code
 python chart.py
+python paths.py
 ```
 
-`simulate.py` needs inputs that are not in this repo: the simulator (a wei-exact C++ port of the Yield Basis
-contracts with the changed design's rules added) and the price model's paths at minute resolution. Its outputs are
-in `data/`. It also holds the exact settings of concept v1; concept v2 is the same with the rule's `k` set to 0.4.
+`paths.py` is the price model. It stitches each one-year path together from blocks of BTC's real one-minute history
+(Binance, 1 Dec 2017 to 29 Sep 2026). A block is 3 to 10 days long and starts and ends only at a calm minute, and
+the next block is drawn from the stretches of the history whose volatility is closest to the path's own. Run as
+above it writes the 36 paths behind the first chart into `paths/` (150 MB);
+`python paths.py 200 20261118 out.f64` writes the 200 paths of the second chart (840 MB).
+
+`simulate.py` needs the simulator, which is not in this repo (a wei-exact C++ port of the Yield Basis contracts with
+the changed design's rules added), and the paths that `paths.py` writes. Its outputs are in `data/`. It also holds
+the exact settings of concept v1; concept v2 is the same with the rule's `k` set to 0.4.
 
 The 200-path chart is drawn with the same chart code from runs that are not in this repo (about 60 MB).

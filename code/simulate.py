@@ -1,11 +1,11 @@
 """Runs the two setups along the price model's paths and writes data/sim_today.npz and data/sim_changed_design.npz.
 
-This script needs two things that are not in this repo:
+This script needs the simulator, which is not in this repo, and the price model's paths, which paths.py writes:
 
   YB_ENGINE    path to the simulator binary: a wei-exact C++ port of the Yield Basis contracts (Twocrypto pool, fee
                policy, LevAMM, LT) with the rules of the changed design added as options
-  YB_PATHS_A   the price model's one-year paths, float64 minute closes, 12 paths in one file
-  YB_PATHS_B   the same, 24 more paths
+  YB_PATHS_A   the price model's one-year paths, float64 minute closes, 12 paths in one file (paths/a_12.f64)
+  YB_PATHS_B   the same, 24 more paths (paths/b_24.f64)
 
 Both setups start from the cbBTC market as it stood on chain at block 26,520,775 (29 Nov 2026 12:01 UTC, where the
 model's paths start; data/cbbtc_state_block_26520775.json). Only arbitrageurs trade: one who arbitrages the pool
