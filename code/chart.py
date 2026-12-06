@@ -1,10 +1,10 @@
-"""The chart: a fresh cbBTC market ($50M pool at perfect balance) run as today's setup, concept v1 and concept v2
-along the price model's 1,000 one-year paths.
+"""The chart: a fresh cbBTC market ($50M pool at perfect balance) run as today's setup and as the concept along the
+price model's 1,000 one-year paths.
 
 The thin lines are the paths, the bold line their middle at each moment. The y-axes are set from the first 200 paths,
 so the most extreme of the 1,000 run out of the frame; the note in each panel gives their values.
 
-Reads runs/sim_today.npz, runs/sim_concept_v1.npz and runs/sim_concept_v2.npz, which simulate.py writes.
+Reads runs/sim_today.npz and runs/sim_concept.npz, which simulate.py writes.
 """
 import json
 import warnings
@@ -27,7 +27,7 @@ ROWS = [("pps", "LT value: pricePerShare"),
         ("gain", "gain vs HODL for an LT holder who deposits at the start: what a withdrawal pays against holding the BTC"),
         ("trd", "TRD (temporary redemption discount): how far a withdrawal pays below pricePerShare"),
         ("dao", "YB DAO earnings from the start: admin fees accrued")]
-COLUMNS = (("TODAY'S SETUP", S.ORANGE), ("CONCEPT V1", S.GREEN), ("CONCEPT V2", S.GREEN))
+COLUMNS = (("TODAY'S SETUP", S.ORANGE), ("CONCEPT", S.GREEN))
 
 
 def load_sim(name):
@@ -85,8 +85,8 @@ def day_averages(y):
 
 def chart(out, sims, title):
     n = len(sims[0]["gain"])
-    fig = plt.figure(figsize=(25, 23.4), facecolor=S.SURFACE)
-    gs = fig.add_gridspec(6, 3, left=0.042, right=0.99, top=0.929, bottom=0.027, hspace=0.30, wspace=0.035, height_ratios=[0.8, 1, 1, 1, 1, 1])
+    fig = plt.figure(figsize=(21, 23.4), facecolor=S.SURFACE)
+    gs = fig.add_gridspec(6, 2, left=0.05, right=0.988, top=0.929, bottom=0.027, hspace=0.30, wspace=0.035, height_ratios=[0.8, 1, 1, 1, 1, 1])
     x = np.array(S.dates(sims[0]["t"]))
 
     # ---- top: the BTC paths
@@ -103,12 +103,12 @@ def chart(out, sims, title):
     top.set_yticklabels([f"${v}k" for v in ticks])
     top.set_ylim(lo * 0.85, hi * 1.18)
     month_axis(top)
-    top.set_title(f"BTC price: the model's {n:,} paths from 29 Nov 2026 and their middle (the same paths for all three setups)", loc="left", fontsize=12.5, color=S.INK_2, pad=8)
+    top.set_title(f"BTC price: the model's {n:,} paths from 29 Nov 2026 and their middle (the same paths for both setups)", loc="left", fontsize=12.5, color=S.INK_2, pad=8)
 
     # ---- four rows, one panel a setup
     for r, (key, name) in enumerate(ROWS, start=1):
         axs = [fig.add_subplot(gs[r, 0])]
-        axs += [fig.add_subplot(gs[r, k], sharey=axs[0]) for k in (1, 2)]
+        axs.append(fig.add_subplot(gs[r, 1], sharey=axs[0]))
         for ax, sim, (head, colour) in zip(axs, sims, COLUMNS):
             end, middle = fan(ax, x, sim[key], colour)
             if key == "pps":
@@ -146,7 +146,7 @@ def chart(out, sims, title):
 
     # ---- bottom row: net pressure, as day averages
     axs = [fig.add_subplot(gs[5, 0])]
-    axs += [fig.add_subplot(gs[5, k], sharey=axs[0]) for k in (1, 2)]
+    axs.append(fig.add_subplot(gs[5, 1], sharey=axs[0]))
     days = sims[0]["np"].shape[1] // 24
     x_day = np.array([x[d * 24 + 12] for d in range(days)])
     warnings.simplefilter("ignore", RuntimeWarning)
@@ -174,7 +174,7 @@ def chart(out, sims, title):
 if __name__ == "__main__":
     S.setup()
     S.CHARTS.mkdir(exist_ok=True)
-    sims = [load_sim(name) for name in ("today", "concept_v1", "concept_v2")]
+    sims = [load_sim(name) for name in ("today", "concept")]
     chart(S.CHARTS / "fresh_50m_pool_1000_paths.png", sims,
-          "Yield Basis cbBTC from a fresh \\$50M pool at perfect balance (BTC \\$59,049) on 1,000 paths: today's setup, concept v1 and concept v2")
+          "Yield Basis cbBTC from a fresh \\$50M pool at perfect balance (BTC \\$59,049) on 1,000 paths: today's setup and the concept")
     print("charts/fresh_50m_pool_1000_paths.png written")

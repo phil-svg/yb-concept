@@ -1,10 +1,10 @@
-"""The README's table: today's setup, concept v1 and concept v2 after one year on the 1,000 paths.
+"""The README's table: today's setup and the concept after one year on the 1,000 paths.
 
 The LT holder deposits at the start; the gain is what a withdrawal pays after the year against the BTC put in. A path
 on which withdrawals stop working counts as -100 % for the LT holder, and the DAO's earnings and the net pressure are
 read up to that hour (the simulator's books mean nothing after it).
 
-Reads runs/sim_today.npz, runs/sim_concept_v1.npz and runs/sim_concept_v2.npz, which simulate.py writes.
+Reads runs/sim_today.npz and runs/sim_concept.npz, which simulate.py writes.
 """
 import warnings
 
@@ -52,8 +52,8 @@ def numbers(name):
 
 if __name__ == "__main__":
     warnings.simplefilter("ignore", RuntimeWarning)
-    columns = [numbers(name) for name in ("today", "concept_v1", "concept_v2")]
-    print("| | today's setup | concept v1 | concept v2 |")
-    print("|---|---|---|---|")
+    columns = [numbers(name) for name in ("today", "concept")]
+    print("| | today's setup | concept |")
+    print("|---|---|---|")
     for row in zip(*columns):
         print(f"| {row[0][0]} | " + " | ".join(value.replace("-", "\u2212") for _, value in row) + " |")

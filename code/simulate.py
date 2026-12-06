@@ -1,5 +1,5 @@
-"""Runs today's setup, concept v1 and concept v2 along the price model's 1,000 paths and writes runs/sim_today.npz,
-runs/sim_concept_v1.npz and runs/sim_concept_v2.npz (about 320 MB together; not in this repo).
+"""Runs today's setup and the concept along the price model's 1,000 paths and writes runs/sim_today.npz and
+runs/sim_concept.npz (about 230 MB together; not in this repo).
 
 This script needs the simulator, which is not in this repo, and the price model's paths, which paths.py writes:
 
@@ -7,15 +7,14 @@ This script needs the simulator, which is not in this repo, and the price model'
                policy, LevAMM, LT) with the rules of the changed design added as options
   YB_PATHS     the price model's 1,000 one-year paths, float64 minute closes (default: paths/paths_1000.f64)
 
-All three setups start from the same fresh market (data/fresh_market_50m.json, built by fresh_market.py): a cbBTC pool
+Both setups start from the same fresh market (data/fresh_market_50m.json, built by fresh_market.py): a cbBTC pool
 of $50M at perfect balance at the BTC price the paths start from, with every setting as on chain at block 26,520,775.
 Only arbitrageurs trade: one who arbitrages the pool against the BTC price and one who re-levers the LevAMM. The
 traders act every minute. There are no ordinary swappers and no liquidators.
 
-3,000 runs take about 17 minutes on 8 processes. Every run is saved as it finishes (runs/parts/), so a stopped run
+2,000 runs take about 12 minutes on 8 processes. Every run is saved as it finishes (runs/parts/), so a stopped run
 picks up where it was.
 """
-import copy
 import json
 import multiprocessing
 import os
@@ -34,8 +33,8 @@ RUNS = S.ROOT / "runs"
 # ---- today's setup: the contracts and settings as they are on chain
 TODAY = {}
 
-# ---- concept v1
-CONCEPT_V1 = {
+# ---- the concept
+CONCEPT = {
     # settings of the existing contracts
     "fee_cap": 0.10,                   # the fee policy's cap on a swap fee: 2 % -> 10 % (the contract's maximum)
     "levamm_fee": 0.05,                # 1.8 % -> 5 % (the contract's maximum is 10 %)
@@ -45,7 +44,7 @@ CONCEPT_V1 = {
     # the new rules (options of the simulator)
     "rule": {
         "target": 0,                   # price_scale heads for the Pyth price itself, not for a smoothed one
-        "when": 5, "k": 1.15,          # ... but only once the gap has passed 1.15 times a normal day's move
+        "when": 5, "k": 0.4,           # ... but only once the gap has passed 0.4 of a normal day's move (about 1 %)
         "S2": 0.06,                    # ... or 6 %, whichever comes first
         "walk": True, "cap": 0.001,    # then it walks back, at most 0.1 % a step, until it is at the price, and parks again
         "gate": 1,                     # no check whether the pool has saved enough for the step
@@ -60,11 +59,7 @@ CONCEPT_V1 = {
     },
 }
 
-# ---- concept v2: concept v1 with a tighter stop
-CONCEPT_V2 = copy.deepcopy(CONCEPT_V1)
-CONCEPT_V2["rule"]["k"] = 0.4          # price_scale starts walking once the gap has passed 0.4 of a normal day's move
-
-SETUPS = {"today": TODAY, "concept_v1": CONCEPT_V1, "concept_v2": CONCEPT_V2}
+SETUPS = {"today": TODAY, "concept": CONCEPT}
 
 
 def job(design, prices):
