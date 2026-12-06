@@ -1,36 +1,41 @@
-"""Runs the two setups along the price model's paths and writes data/sim_today.npz and data/sim_changed_design.npz.
+"""Runs today's setup, concept v1 and concept v2 along the price model's 1,000 paths and writes runs/sim_today.npz,
+runs/sim_concept_v1.npz and runs/sim_concept_v2.npz (about 320 MB together; not in this repo).
 
 This script needs the simulator, which is not in this repo, and the price model's paths, which paths.py writes:
 
   YB_ENGINE    path to the simulator binary: a wei-exact C++ port of the Yield Basis contracts (Twocrypto pool, fee
                policy, LevAMM, LT) with the rules of the changed design added as options
-  YB_PATHS_A   the price model's one-year paths, float64 minute closes, 12 paths in one file (paths/a_12.f64)
-  YB_PATHS_B   the same, 24 more paths (paths/b_24.f64)
+  YB_PATHS     the price model's 1,000 one-year paths, float64 minute closes (default: paths/paths_1000.f64)
 
-Both setups start from the cbBTC market as it stood on chain at block 26,520,775 (29 Nov 2026 12:01 UTC, where the
-model's paths start; data/cbbtc_state_block_26520775.json). Only arbitrageurs trade: one who arbitrages the pool
-against the BTC price and one who re-levers the LevAMM. The traders act every minute.
+All three setups start from the same fresh market (data/fresh_market_50m.json, built by fresh_market.py): a cbBTC pool
+of $50M at perfect balance at the BTC price the paths start from, with every setting as on chain at block 26,520,775.
+Only arbitrageurs trade: one who arbitrages the pool against the BTC price and one who re-levers the LevAMM. The
+traders act every minute. There are no ordinary swappers and no liquidators.
 
-Path 4 of the first file (BTC rises 4.7x on it) is left out of this data set. That leaves 35 paths.
+3,000 runs take about 17 minutes on 8 processes. Every run is saved as it finishes (runs/parts/), so a stopped run
+picks up where it was.
 """
+import copy
 import json
+import multiprocessing
 import os
 import subprocess
-from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
 import style as S
 
 MINUTES = 525_601                      # one year of minute closes per path
-STATE = json.loads((S.DATA / "cbbtc_state_block_26520775.json").read_text())
-T0 = json.loads((S.DATA / "cbbtc_history.json").read_text())["start_of_model_paths"]     # 29 Nov 2026 12:01 UTC
+HOURS = 8_761                          # the simulator's books, one row an hour
+STATE = json.loads((S.DATA / "fresh_market_50m.json").read_text())
+T0 = 1795953695                        # 29 Nov 2026 12:01 UTC, where the model's paths start
+RUNS = S.ROOT / "runs"
 
 # ---- today's setup: the contracts and settings as they are on chain
 TODAY = {}
 
-# ---- the changed design
-CHANGED = {
+# ---- concept v1
+CONCEPT_V1 = {
     # settings of the existing contracts
     "fee_cap": 0.10,                   # the fee policy's cap on a swap fee: 2 % -> 10 % (the contract's maximum)
     "levamm_fee": 0.05,                # 1.8 % -> 5 % (the contract's maximum is 10 %)
@@ -47,11 +52,19 @@ CHANGED = {
         "net": True, "reval": True,    # with every step the LevAMM mints (price_scale up) or repays (down) crvUSD in the
                                        # pool: the pool's BTC times the change of price_scale
         "lagf": (12 / 60) ** 0.5,      # the rule sees a price about 12 seconds old
-        "fresh": True,                 # once the first catch-up is done the LT books its value as it stands: the DAO's
-                                       # cut applies to every gain from there, the stakers' loss on record is dropped
+        "arm_gap": 0.005,              # all of it comes on once price_scale is within 0.5 % of the price: in a fresh
+        "arm_all": True,               # market that is the first minute
+        "fresh": True,                 # at that moment the LT books its value as it stands (a fresh market has no
+                                       # loss on record), and the DAO's cut applies to every gain from there
         "a_after": 3.0,                # and the pool becomes three times as concentrated (A = 5 -> 15)
     },
 }
+
+# ---- concept v2: concept v1 with a tighter stop
+CONCEPT_V2 = copy.deepcopy(CONCEPT_V1)
+CONCEPT_V2["rule"]["k"] = 0.4          # price_scale starts walking once the gap has passed 0.4 of a normal day's move
+
+SETUPS = {"today": TODAY, "concept_v1": CONCEPT_V1, "concept_v2": CONCEPT_V2}
 
 
 def job(design, prices):
@@ -67,37 +80,49 @@ def job(design, prices):
     if "rule" in design:
         j["mech"] = design["rule"]
     j.update({"path": {"t0": T0, "p": prices.tolist()}, "real_path": True, "rescale": False, "nre": 1, "trace": True, "threads": 1,
-              "step_min": 1, "agg_p": STATE["crvusd_price"], "agg_pw": STATE["crvusd_price_w"]})
+              "step_min": 1, "agg_p": STATE["crvusd_price"], "agg_pw": STATE["crvusd_price_w"],
+              "cap_alloc": True})      # the LevAMM cannot lend more crvUSD than it was allocated ($100M)
     return j
 
 
-def run(args):
-    design, prices = args
+def run(design, prices):
     r = subprocess.run([os.environ["YB_ENGINE"], "sim"], input=json.dumps(job(design, prices)), capture_output=True, text=True)
     if r.returncode:
         raise RuntimeError(r.stderr[-300:])
     out = json.loads(r.stdout)
     x = out["trace_x"]                                   # hourly books of the market
     n = len(x["pps"])
-    as_floats = lambda a: np.array([np.nan if v is None else v for v in a[:n]], dtype=np.float32)
+    n = min(n, HOURS)
+    as_floats = lambda a: np.array([np.nan if v is None else v for v in a[:n]] + [np.nan] * (HOURS - n), dtype=np.float32)
     return {"btc": as_floats(out["trace"]["mkt"]),       # BTC price
             "pps": as_floats(x["pps"]),                  # LT pricePerShare
-            "wd": as_floats(x["wd"]),                    # what LT.withdraw pays per LT share, in BTC
+            "wd": as_floats(x["wd"]),                    # what LT.withdraw pays per LT share, in BTC (none where it reverts)
             "admin": as_floats(x["admin"]),              # the DAO's admin fees on the LT's books, in BTC
             "np": as_floats(x["np"])}                    # net pressure, crvUSD
 
 
 def paths():
-    a = np.fromfile(os.environ["YB_PATHS_A"], dtype=np.float64).reshape(12, MINUTES)
-    b = np.fromfile(os.environ["YB_PATHS_B"], dtype=np.float64).reshape(24, MINUTES)
-    return [a[k] for k in range(12) if k != 4] + list(b)
+    file = os.environ.get("YB_PATHS", str(S.ROOT / "paths" / "paths_1000.f64"))
+    return np.memmap(file, dtype=np.float64, mode="r").reshape(-1, MINUTES)
+
+
+def work(task):
+    name, k = task
+    part = RUNS / "parts" / f"{name}_{k:04d}.npz"
+    if not part.exists():
+        np.savez(part, **run(SETUPS[name], np.asarray(PATHS[k], float)))
+    return task
 
 
 if __name__ == "__main__":
-    P = paths()
-    for design, name in ((TODAY, "sim_today.npz"), (CHANGED, "sim_changed_design.npz")):
-        with ThreadPoolExecutor(8) as pool:
-            results = list(pool.map(run, [(design, p) for p in P]))
-        n = min(len(r["pps"]) for r in results)
-        np.savez_compressed(S.DATA / name, t0=T0, **{key: np.array([r[key][:n] for r in results]) for key in ("btc", "pps", "wd", "admin", "np")})
-        print(name, "written:", len(results), "paths,", n, "hours each")
+    PATHS = paths()
+    (RUNS / "parts").mkdir(parents=True, exist_ok=True)
+    tasks = [(name, k) for k in range(len(PATHS)) for name in SETUPS]
+    with multiprocessing.get_context("fork").Pool(8) as pool:
+        for done, _ in enumerate(pool.imap_unordered(work, tasks, chunksize=1), start=1):
+            if done % 300 == 0:
+                print(done, "of", len(tasks), "runs", flush=True)
+    for name in SETUPS:
+        parts = [np.load(RUNS / "parts" / f"{name}_{k:04d}.npz") for k in range(len(PATHS))]
+        np.savez_compressed(RUNS / f"sim_{name}.npz", t0=T0, **{key: np.array([p[key] for p in parts]) for key in ("btc", "pps", "wd", "admin", "np")})
+        print(f"runs/sim_{name}.npz written:", len(parts), "paths,", HOURS, "hours each")

@@ -13,11 +13,12 @@ A path is stitched together from blocks of BTC's real one-minute history (Binanc
 Inside a block every minute move is a real one. All paths start at BTC's price of 29 Nov 2026 12:01 UTC (Binance
 BTCUSDT) and at BTC's volatility of that moment.
 
-  python paths.py                          the two files simulate.py reads: paths/a_12.f64 and paths/b_24.f64
-  python paths.py 200 20261118 out.f64     200 paths from seed 20261118: the 200-path chart's (its first 12 are a_12's)
+  python paths.py                          the file simulate.py reads: paths/paths_1000.f64, 1,000 paths (4.2 GB)
+  python paths.py 200 20261118 out.f64     any number of paths from any seed, here 200 from seed 20261118
   python paths.py calibrate                works out the draw weights again (about two minutes)
 
-A file holds its paths one after another, 525,601 float64 minute closes each (50 MB for 12 paths).
+A file holds its paths one after another, 525,601 float64 minute closes each (4.2 MB a path). The paths come from one
+random stream drawn in order, so the first 200 of the 1,000 are the 200 that the second command writes.
 """
 import sys
 
@@ -36,8 +37,8 @@ WEIGHTS = S.DATA / "price_model_weights.npz"
 # the 60 days before (log of the yearly figure: 60 % and 45 %)
 START = {"price": 59048.6796875, "vol_7d": -0.5162556117775964, "vol_60d": -0.794775545676832}
 
-# the two files of the 35-path chart, and the seed of each
-FILES = (("a_12.f64", 12, 20261118), ("b_24.f64", 24, 424242))
+# the file simulate.py reads: its name, the number of paths and the seed
+FILE, N_PATHS, SEED = "paths_1000.f64", 1000, 20261118
 
 
 def history():
@@ -158,7 +159,5 @@ if __name__ == "__main__":
     elif len(sys.argv) == 4:
         write(sys.argv[3], int(sys.argv[1]), int(sys.argv[2]), r, calm_minutes(r))
     else:
-        calm = calm_minutes(r)
         (S.ROOT / "paths").mkdir(exist_ok=True)
-        for name, n_paths, seed in FILES:
-            write(S.ROOT / "paths" / name, n_paths, seed, r, calm)
+        write(S.ROOT / "paths" / FILE, N_PATHS, SEED, r, calm_minutes(r))
